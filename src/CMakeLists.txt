@@ -112,7 +112,7 @@ if(SIGN_EXE STREQUAL "true")
     )
 endif()
 
-if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING AND NOT OC_USE_SYSTEM_DEPS)
     add_dependencies(${PROJECT_NAME}
         openconnect-devel-${openconnect-TAG}
         openconnect-${openconnect-TAG}
@@ -157,8 +157,14 @@ endif()
 
 
 # common stuff to link...
+# the MSYS2 spdlog library is built without SPDLOG_WCHAR_FILENAMES; use it header-only
+if(OC_USE_SYSTEM_DEPS AND TARGET spdlog::spdlog_header_only)
+    set(OC_SPDLOG_TARGET spdlog::spdlog_header_only)
+else()
+    set(OC_SPDLOG_TARGET spdlog::spdlog)
+endif()
 target_link_libraries (${PROJECT_NAME}
-    spdlog::spdlog
+    ${OC_SPDLOG_TARGET}
     qt-solutions::qtsingleapplication
 
     Qt6::Core
@@ -261,6 +267,8 @@ if(MINGW)
     )
 endif()
 
+# the native system-deps build is deployed by contrib/deploy_ucrt64.sh instead
+if(NOT OC_USE_SYSTEM_DEPS)
 install(CODE "
     include(BundleUtilities)
     if(APPLE)
@@ -269,3 +277,4 @@ install(CODE "
     fixup_bundle(\"${APPS}\" \"${additionalLib}\" \"${libSearchDirs}\")
     " DESTINATION . COMPONENT App
 )
+endif()

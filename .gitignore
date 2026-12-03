@@ -15,3 +15,11 @@ _xxx/
 *.zip
 *.exe
 *.exe.sha512
+
+# native MSYS2 UCRT64 build (contrib/deploy_ucrt64.sh)
+build-ucrt64/
+build-openconnect/
+dist/
+pacote-ti/
+*.log
+release/

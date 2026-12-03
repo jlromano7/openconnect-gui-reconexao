@@ -38,7 +38,7 @@ endif()
 
 include(ProjectExternals_qt-solutions)
 if(MINGW)
-    if (NOT CMAKE_CROSSCOMPILING)
+    if (NOT CMAKE_CROSSCOMPILING AND NOT OC_USE_SYSTEM_DEPS)
         include(ProjectExternals_openconnect)
     endif()
     include(ProjectExternals_vpnc-scripts-win)

@@ -1,0 +1,13 @@
+diff --git a/compat.c b/compat.c
+index b00ac83..f77bfaf 100644
+--- a/compat.c
++++ b/compat.c
+@@ -27,7 +27,7 @@
+ #include <inttypes.h>
+ 
+ #ifdef _WIN32
+-#include <sec_api/stdlib_s.h> /* errno_t, size_t */
++#include <stdlib.h> /* errno_t, size_t (sec_api headers removed in newer mingw-w64) */
+ #ifndef HAVE_GETENV_S_DECL
+ errno_t getenv_s(
+     size_t     *ret_required_buf_size,

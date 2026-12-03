@@ -1,4 +1,6 @@
 # common dependencies
+option(OC_USE_SYSTEM_DEPS "Native MinGW build: use openconnect/gnutls installed in the MSYS2 prefix instead of the prebuilt zips in external/" OFF)
+
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
@@ -6,8 +8,11 @@ set(CMAKE_AUTORCC ON)
 find_package(Qt6 6.0 REQUIRED COMPONENTS Core Gui Widgets Network StateMachine)
 if(MINGW)
     get_target_property(_qwindows_dll Qt6::QWindowsIntegrationPlugin LOCATION)
-    if(NOT Qt6Core_VERSION STRLESS "6.0")
+    # Qt >= 6.7 renamed the Vista style plugin to QModernWindowsStylePlugin
+    if(TARGET Qt6::QWindowsVistaStylePlugin)
         get_target_property(_qwinstyle_dylib Qt6::QWindowsVistaStylePlugin LOCATION)
+    elseif(TARGET Qt6::QModernWindowsStylePlugin)
+        get_target_property(_qwinstyle_dylib Qt6::QModernWindowsStylePlugin LOCATION)
     endif()
 
     get_target_property(_schannel_dll Qt6::QSchannelBackendPlugin LOCATION)
@@ -21,7 +26,7 @@ endif()
 
 # On MacOS, Linux or when cross-building for Windows we have sane
 # package management. Use it.
-if(CMAKE_CROSSCOMPILING OR NOT WIN32)
+if(CMAKE_CROSSCOMPILING OR NOT WIN32 OR OC_USE_SYSTEM_DEPS)
     find_package(GnuTLS REQUIRED)
     if(GNUTLS_FOUND)
         message(STATUS "Library 'GnuTLS' found at ${GNUTLS_LIBRARIES}")
