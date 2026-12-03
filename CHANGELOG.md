@@ -1,5 +1,18 @@
 History of user-visible changes.
 
+## v1.6.2.1 (fork with automatic reconnection, 2026-12)
+This is not an upstream release: it is v1.6.2 with the changes below.
+- Reconnect automatically after an unexpected disconnection (network loss, server session
+  timeout): wait 5/15/30/60 s, check that the gateway answers, then log in again with the
+  credentials saved in the profile (batch mode). Stops after 3 failed logins with the
+  gateway reachable, never opens a password prompt by itself, and does nothing after a
+  manual disconnect. Can be turned off in Settings > Reconnect automatically.
+- Look for new versions in the fork's GitHub releases (CMake option FORK_GITHUB_REPO);
+  without it the update check is disabled.
+- Native MSYS2 UCRT64 build against the system openconnect/GnuTLS
+  (CMake option OC_USE_SYSTEM_DEPS, scripts contrib/build_openconnect_ucrt64.sh and
+  contrib/deploy_ucrt64.sh); builds with Qt 6.12 and CMake 4.
+
 ## [v1.6.2](https://gitlab.com/openconnect/openconnect-gui/-/tree/main) (released 2024-03-08)
 - Display paths with the OS path separator (#297)
 - Code sign the executable (#163)
