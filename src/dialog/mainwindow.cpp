@@ -692,6 +692,7 @@ void MainWindow::changeStatus(int val)
                 m_inReconnectCycle = true;
                 m_reconnectAttempt = 0;
                 m_reachableFailures = 0;
+                m_unreachableProbes = 0;
             } else if (failure == FailureLogin) {
                 /* the login itself failed with the gateway reachable; it may
                  * be a rejected password that the server did not report as
@@ -816,6 +817,7 @@ static void main_loop(VpnInfo* vpninfo, MainWindow* m, bool autoMode)
     /* nobody answers dialogs while connected (e.g. a changed server key on
      * an internal reconnection): fail and let automatic reconnection decide */
     vpninfo->unattended = true;
+    vpninfo->skip_internal_reconnect = m->m_autoReconnectEnabled && m->m_canAutoReconnect;
     vpninfo->mainloop();
 
 fail: // LCA: drop this 'goto' and optimize values...
@@ -902,12 +904,19 @@ void MainWindow::probeAndReconnect()
             return;
 
         if (reachable) {
+            m_unreachableProbes = 0;
             Logger::instance().addMessage(tr("Gateway %1 is reachable; reconnecting").arg(host));
             ui->serverList->setCurrentIndex(profileIndex);
             startConnection(true);
         } else {
-            Logger::instance().addMessage(tr("Gateway %1 is not reachable yet").arg(host));
-            scheduleReconnect();
+            /* probing costs nothing on the gateway (no login), so check
+             * often to reconnect soon after the network comes back */
+            m_unreachableProbes++;
+            const int delay = m_unreachableProbes < 24 ? 5 : 15;
+            if (m_unreachableProbes == 1 || m_unreachableProbes % 20 == 0) {
+                Logger::instance().addMessage(tr("Gateway %1 is not reachable yet; checking every %2 s").arg(host).arg(delay));
+            }
+            reconnect_timer->start(delay * 1000);
         }
     };
 
@@ -1121,7 +1130,9 @@ void MainWindow::readSettings()
     ui->actionMinimizeTheApplicationInsteadOfClosing->setChecked(settings.value("minimizeTheApplicationInsteadOfClosing", true).toBool());
     ui->actionStartMinimized->setChecked(settings.value("startMinimized", false).toBool());
     ui->actionAutoReconnect->setChecked(settings.value("autoReconnect", true).toBool());
+    m_autoReconnectEnabled = ui->actionAutoReconnect->isChecked();
     connect(ui->actionAutoReconnect, &QAction::toggled, this, [this](bool checked) {
+        m_autoReconnectEnabled = checked;
         OcSettings settings;
         settings.setValue("Settings/autoReconnect", checked);
         if (!checked && m_inReconnectCycle) {

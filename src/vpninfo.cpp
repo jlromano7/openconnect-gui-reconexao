@@ -85,6 +85,13 @@ static void progress_vfn(void* privdata, int level, const char* fmt, ...)
     if (buf[len - 1] == '\n')
         buf[len - 1] = 0;
     Logger::instance().addMessage(buf);
+
+    /* Fortinet: tun-connect-without-reauth="0" (libopenconnect built
+     * without translations, so the message is always in English) */
+    if (strstr(buf, "reconnect-after-drop is not allowed") != nullptr) {
+        VpnInfo* vpn = static_cast<VpnInfo*>(privdata);
+        vpn->reconnect_after_drop_denied = true;
+    }
 }
 
 static int process_auth_form(void* privdata, struct oc_auth_form* form)
@@ -631,9 +638,18 @@ int VpnInfo::connect()
 
 void VpnInfo::mainloop()
 {
+    int reconnect_timeout = ss->get_reconnect_timeout();
+    if (reconnect_after_drop_denied && skip_internal_reconnect) {
+        /* after a drop libopenconnect would wait up to reconnect_timeout,
+         * with pauses of 10, 20, 30 s..., only to have the old cookie
+         * refused: try once and leave it to automatic reconnection */
+        reconnect_timeout = 0;
+        Logger::instance().addMessage(QObject::tr("The gateway does not resume dropped sessions; after a drop, automatic reconnection logs in again without waiting"));
+    }
+
     while (true) {
         int ret = openconnect_mainloop(vpninfo,
-            ss->get_reconnect_timeout(),
+            reconnect_timeout,
             RECONNECT_INTERVAL_MIN);
         if (ret != 0) {
             this->last_err = QObject::tr("Disconnected");

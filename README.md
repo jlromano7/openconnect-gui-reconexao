@@ -22,8 +22,12 @@ e conecte uma vez digitando usuário e senha.
 
 - Só age quando a conexão cai sem você ter clicado em **Disconnect**: rede fora, fim da
   sessão no servidor, computador voltando da suspensão.
-- Tenta de novo em 5 s, 15 s, 30 s e depois a cada 60 s. Antes de cada tentativa, testa se o
-  gateway responde; enquanto a rede estiver fora, só espera.
+- Enquanto o gateway não responde (rede fora), testa a cada 5 s se ele voltou, sem fazer
+  login; depois de 2 minutos, a cada 15 s. Quando ele responde, faz o login na hora.
+- Se o login falhar com o gateway respondendo, tenta de novo em 5 s, 15 s, 30 s e depois a
+  cada 60 s.
+- Em servidores que não retomam a sessão depois de uma queda (como o da UTFPR), não espera a
+  tentativa de reconexão interna do OpenConnect, que levaria até 30 s a mais para falhar.
 - Com o gateway respondendo, faz um login normal com o usuário e a senha salvos.
 - Se o servidor recusar a senha salva, para na hora e avisa: a senha errada é enviada uma vez
   só, para não bloquear a sua conta. Se o login falhar por outro motivo 3 vezes seguidas,

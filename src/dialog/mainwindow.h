@@ -147,6 +147,8 @@ public:
     /* profile has saved credentials; set again from the worker after login,
      * since the password typed on the first batch-mode login is saved then */
     std::atomic<bool> m_canAutoReconnect{ false };
+    /* Settings > Reconnect automatically, readable from the worker thread */
+    std::atomic<bool> m_autoReconnectEnabled{ true };
 
 private:
 
@@ -188,4 +190,5 @@ private:
     bool m_inReconnectCycle = false;
     int m_reconnectAttempt = 0; /* attempts since the last drop */
     int m_reachableFailures = 0; /* failed attempts with the gateway reachable */
+    int m_unreachableProbes = 0; /* consecutive probes without an answer */
 };

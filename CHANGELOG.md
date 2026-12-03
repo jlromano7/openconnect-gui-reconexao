@@ -1,5 +1,14 @@
 History of user-visible changes.
 
+## v1.6.2.3 (fork with automatic reconnection, 2026-12)
+- When the gateway reports that dropped sessions cannot be resumed (Fortinet
+  tun-connect-without-reauth="0") and automatic reconnection is on, skip
+  libopenconnect's own reconnection wait (reconnect timeout set to 0 for that
+  session): it only ends with the old cookie refused, after pauses of 10, 20, 30 s...
+  In a 40 s outage test this added 28 s after the network came back.
+- While the gateway does not answer, probe it every 5 s (every 15 s after 2 minutes)
+  instead of 5/15/30/60 s; probing is a plain TCP connection, with no login.
+
 ## v1.6.2.2 (fork with automatic reconnection, 2026-12)
 - Fix: a saved password refused by the gateway was sent again in a loop, without any
   prompt (Fortinet re-submits the login form after "Invalid credentials"; about 240

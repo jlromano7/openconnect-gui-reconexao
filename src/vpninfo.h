@@ -62,6 +62,11 @@ public:
     bool needs_user = false;
     /* the session cookie was obtained in the last connect() */
     bool logged_in = false;
+    /* the gateway said a dropped session cannot be resumed with its cookie */
+    bool reconnect_after_drop_denied = false;
+    /* automatic reconnection will log in again after a drop, so the
+     * libopenconnect reconnection wait (useless when denied) can be skipped */
+    bool skip_internal_reconnect = false;
 
     void logVpncScriptOutput();
     QByteArray generateUniqueInterfaceName();
