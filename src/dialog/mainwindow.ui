@@ -365,6 +365,7 @@
     <addaction name="separator"/>
     <addaction name="actionStartMinimized"/>
     <addaction name="separator"/>
+    <addaction name="actionAutoReconnect"/>
     <addaction name="actionSingleInstanceMode"/>
     <addaction name="menuLog_Level"/>
    </widget>
@@ -478,6 +479,20 @@
    </property>
    <property name="text">
     <string>Minimize instead of &amp;closing</string>
+   </property>
+  </action>
+  <action name="actionAutoReconnect">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="checked">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Reconnect automatically</string>
+   </property>
+   <property name="toolTip">
+    <string>Reconnect after an unexpected disconnection (needs the password saved in the profile)</string>
    </property>
   </action>
   <action name="actionStartMinimized">

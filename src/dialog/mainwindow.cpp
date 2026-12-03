@@ -3,6 +3,9 @@
  *
  * This file is part of openconnect-gui.
  *
+ * Modified in 2026 for the OpenConnect-GUI fork with automatic reconnection
+ * (version 1.6.2.x): see CHANGELOG.md.
+ *
  * openconnect-gui is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
@@ -56,8 +59,10 @@ extern "C" {
 #include <QNetworkReply>
 #include <QNetworkAccessManager>
 #include <QProgressDialog>
+#include <QTcpSocket>
 
 #include <cmath>
+#include <memory>
 #include <cstdarg>
 #include <cstdio>
 
@@ -104,6 +109,11 @@ MainWindow::MainWindow(QWidget* parent, bool useTray, const QString profileName)
 
     timer = new QTimer(this);
     blink_timer = new QTimer(this);
+    reconnect_timer = new QTimer(this);
+    reconnect_timer->setSingleShot(true);
+    connect(reconnect_timer, &QTimer::timeout,
+        this, &MainWindow::probeAndReconnect,
+        Qt::QueuedConnection);
     this->cmd_fd = INVALID_SOCKET;
 
     downloadProgress = nullptr;
@@ -409,6 +419,9 @@ void MainWindow::checkLatestVersion() const
 
 void MainWindow::tryCheckLatestVersion()
 {
+#ifdef OC_DISABLE_UPDATE_CHECK
+    return;
+#endif
     time_t now = time(0);
 
     // Check during start up only a time every a few days to avoid
@@ -544,6 +557,17 @@ void MainWindow::changeStatus(int val)
 
         blink_timer->stop();
 
+        if (m_inReconnectCycle) {
+            Logger::instance().addMessage(tr("Reconnected to %1").arg(m_activeProfile));
+        }
+        m_wasConnected = true;
+        if (m_canAutoReconnect && ui->actionAutoReconnect->isChecked()) {
+            Logger::instance().addMessage(tr("Automatic reconnection is enabled for %1").arg(m_activeProfile));
+        }
+        m_inReconnectCycle = false;
+        m_reconnectAttempt = 0;
+        m_reachableFailures = 0;
+
         ui->serverList->setEnabled(false);
 
         if (m_trayIcon) {
@@ -658,6 +682,38 @@ void MainWindow::changeStatus(int val)
             this, &MainWindow::on_connectClicked,
             Qt::QueuedConnection);
 
+        const bool failedAttempt = m_lastAttemptFailed.exchange(false);
+        const bool dropped = m_wasConnected;
+        m_wasConnected = false;
+
+        if (!m_userDisconnect && ui->actionAutoReconnect->isChecked()
+            && m_canAutoReconnect && (dropped || m_inReconnectCycle)) {
+            if (dropped) {
+                m_inReconnectCycle = true;
+                m_reconnectAttempt = 0;
+                m_reachableFailures = 0;
+            } else if (failedAttempt) {
+                /* attempts are only made after the gateway answered, so this
+                 * failure happened with the server reachable (possibly a
+                 * rejected password); cap them to avoid locking the account */
+                m_reachableFailures++;
+            }
+
+            if (m_reachableFailures >= 3) {
+                m_inReconnectCycle = false;
+                Logger::instance().addMessage(tr("Automatic reconnection stopped after %1 failed attempts with the gateway reachable; check the credentials and connect manually").arg(m_reachableFailures));
+                if (m_trayIcon) {
+                    m_trayIcon->showMessage(tr("VPN reconnection failed"),
+                        tr("Automatic reconnection to %1 stopped. Connect manually.").arg(m_activeProfile),
+                        QSystemTrayIcon::Warning, 10000);
+                }
+            } else {
+                scheduleReconnect();
+            }
+        } else {
+            m_inReconnectCycle = false;
+        }
+
         emit readyToShutdown();
     } else if (val == STATUS_DISCONNECTING) {
         ui->iconLabel->setPixmap(CONNECTING_ICON);
@@ -672,7 +728,7 @@ void MainWindow::changeStatus(int val)
     }
 }
 
-static void main_loop(VpnInfo* vpninfo, MainWindow* m)
+static void main_loop(VpnInfo* vpninfo, MainWindow* m, bool autoMode)
 {
     m->vpn_status_changed(STATUS_CONNECTING);
 
@@ -689,6 +745,15 @@ static void main_loop(VpnInfo* vpninfo, MainWindow* m)
         retry = false;
         ret = vpninfo->connect();
         if (ret != 0) {
+            m->m_lastAttemptFailed = true;
+
+            /* unattended reconnection: never fall back to an interactive
+             * password prompt; report the failure and let the caller retry */
+            if (autoMode) {
+                Logger::instance().addMessage(vpninfo->last_err);
+                goto fail;
+            }
+
             if (retries-- <= 0)
                 goto fail;
 
@@ -720,6 +785,11 @@ static void main_loop(VpnInfo* vpninfo, MainWindow* m)
 
     } while (retry == true);
 
+    m->m_lastAttemptFailed = false;
+    /* the password typed on the first batch-mode login is known only now */
+    m->m_canAutoReconnect = vpninfo->ss->get_batch_mode()
+        && !vpninfo->ss->get_password().isEmpty()
+        && !vpninfo->ss->get_proxy();
     vpninfo->get_info(dns, ip, ip6);
     vpninfo->get_cipher_info(cstp, dtls);
     m->vpn_status_changed(STATUS_CONNECTED, dns, ip, ip6, cstp, dtls);
@@ -735,6 +805,9 @@ fail: // LCA: drop this 'goto' and optimize values...
 
 void MainWindow::on_disconnectClicked()
 {
+    m_userDisconnect = true;
+    m_inReconnectCycle = false;
+    reconnect_timer->stop();
     if (this->timer->isActive()) {
         this->timer->stop();
     }
@@ -743,6 +816,88 @@ void MainWindow::on_disconnectClicked()
 }
 
 void MainWindow::on_connectClicked()
+{
+    /* a manual connection ends any pending automatic reconnection */
+    reconnect_timer->stop();
+    m_inReconnectCycle = false;
+    m_reachableFailures = 0;
+    startConnection(false);
+}
+
+void MainWindow::scheduleReconnect()
+{
+    static const int delays[] = { 5, 15, 30, 60 };
+    const int idx = m_reconnectAttempt < 3 ? m_reconnectAttempt : 3;
+    const int delay = delays[idx];
+    m_reconnectAttempt++;
+
+    Logger::instance().addMessage(tr("Connection to %1 lost; reconnecting in %2 s (attempt %3)")
+                                      .arg(m_activeProfile)
+                                      .arg(delay)
+                                      .arg(m_reconnectAttempt));
+    if (m_trayIcon) {
+        m_trayIcon->setToolTip(tr("Reconnecting to %1...").arg(m_activeProfile));
+    }
+    reconnect_timer->start(delay * 1000);
+}
+
+void MainWindow::probeAndReconnect()
+{
+    if (!m_inReconnectCycle || m_userDisconnect) {
+        return;
+    }
+
+    /* the previous worker may still be tearing down */
+    if (this->futureWatcher.isRunning() || this->cmd_fd != INVALID_SOCKET) {
+        reconnect_timer->start(2000);
+        return;
+    }
+
+    const int profileIndex = ui->serverList->findText(m_activeProfile);
+    if (profileIndex == -1) {
+        Logger::instance().addMessage(tr("Profile %1 no longer exists; automatic reconnection stopped").arg(m_activeProfile));
+        m_inReconnectCycle = false;
+        return;
+    }
+
+    /* check that the gateway answers before trying to log in, so that a
+     * network outage does not count as a failed login */
+    QUrl url = QUrl::fromUserInput(m_activeGateway.contains("://") ? m_activeGateway : QStringLiteral("https://") + m_activeGateway);
+    const QString host = url.host();
+    const quint16 port = static_cast<quint16>(url.port(443));
+
+    auto* sock = new QTcpSocket(this);
+    sock->setProxy(QNetworkProxy::NoProxy);
+    auto done = std::make_shared<bool>(false);
+
+    auto finish = [this, sock, done, profileIndex, host](bool reachable) {
+        if (*done)
+            return;
+        *done = true;
+        sock->abort();
+        sock->deleteLater();
+
+        if (!m_inReconnectCycle || m_userDisconnect)
+            return;
+
+        if (reachable) {
+            Logger::instance().addMessage(tr("Gateway %1 is reachable; reconnecting").arg(host));
+            ui->serverList->setCurrentIndex(profileIndex);
+            startConnection(true);
+        } else {
+            Logger::instance().addMessage(tr("Gateway %1 is not reachable yet").arg(host));
+            scheduleReconnect();
+        }
+    };
+
+    connect(sock, &QTcpSocket::connected, this, [finish]() { finish(true); });
+    connect(sock, &QAbstractSocket::errorOccurred, this, [finish](QAbstractSocket::SocketError) { finish(false); });
+    QTimer::singleShot(8000, sock, [finish]() { finish(false); });
+
+    sock->connectToHost(host, port);
+}
+
+void MainWindow::startConnection(bool autoMode)
 {
     VpnInfo* vpninfo = nullptr;
     StoredServer* ss = nullptr;
@@ -822,6 +977,17 @@ void MainWindow::on_connectClicked()
 
     query.setUrl(turl);
 
+    /* remember what is needed to reconnect without user interaction */
+    m_activeProfile = ui->serverList->currentText();
+    m_activeGateway = ss->get_server_gateway();
+    m_canAutoReconnect = ss->get_batch_mode() && !ss->get_password().isEmpty() && !ss->get_proxy();
+    m_userDisconnect = false;
+    m_wasConnected = false;
+    m_lastAttemptFailed = false;
+    if (!autoMode && !m_canAutoReconnect && !ss->get_batch_mode()) {
+        Logger::instance().addMessage(tr("Automatic reconnection needs batch mode enabled in the profile, so that the password is saved"));
+    }
+
     /* ss is now deallocated by vpninfo */
     try {
         vpninfo = new VpnInfo(QStringLiteral("AnyConnect-compatible OpenConnect GUI VPN Agent"), ss, this);
@@ -874,7 +1040,7 @@ void MainWindow::on_connectClicked()
         }
     }
 
-    future = QtConcurrent::run(main_loop, vpninfo, this);
+    future = QtConcurrent::run(main_loop, vpninfo, this, autoMode);
 
     this->futureWatcher.setFuture(future);
 
@@ -933,6 +1099,16 @@ void MainWindow::readSettings()
     ui->actionMinimizeToTheNotificationArea->setChecked(settings.value("minimizeToTheNotificationArea", true).toBool());
     ui->actionMinimizeTheApplicationInsteadOfClosing->setChecked(settings.value("minimizeTheApplicationInsteadOfClosing", true).toBool());
     ui->actionStartMinimized->setChecked(settings.value("startMinimized", false).toBool());
+    ui->actionAutoReconnect->setChecked(settings.value("autoReconnect", true).toBool());
+    connect(ui->actionAutoReconnect, &QAction::toggled, this, [this](bool checked) {
+        OcSettings settings;
+        settings.setValue("Settings/autoReconnect", checked);
+        if (!checked && m_inReconnectCycle) {
+            reconnect_timer->stop();
+            m_inReconnectCycle = false;
+            Logger::instance().addMessage(tr("Automatic reconnection cancelled"));
+        }
+    });
 
     ui->actionSingleInstanceMode->setChecked(settings.value("singleInstanceMode", true).toBool());
     connect(ui->actionSingleInstanceMode, &QAction::toggled, [](bool checked) {
@@ -965,6 +1141,7 @@ void MainWindow::writeSettings()
     settings.setValue("minimizeToTheNotificationArea", ui->actionMinimizeToTheNotificationArea->isChecked());
     settings.setValue("minimizeTheApplicationInsteadOfClosing", ui->actionMinimizeTheApplicationInsteadOfClosing->isChecked());
     settings.setValue("startMinimized", ui->actionStartMinimized->isChecked());
+    settings.setValue("autoReconnect", ui->actionAutoReconnect->isChecked());
     settings.setValue("singleInstanceMode", ui->actionSingleInstanceMode->isChecked());
     settings.setValue("logLevel", this->get_log_level());
     settings.endGroup();
@@ -1184,6 +1361,11 @@ void MainWindow::checkForUpdatesDialog()
 
 void MainWindow::on_actionCheckForUpdates_triggered()
 {
+#ifdef OC_DISABLE_UPDATE_CHECK
+    QMessageBox::information(this, qApp->applicationName(),
+        tr("This build has no release page configured, so it cannot check for updates."));
+    return;
+#endif
     // If we haven't checked the version already, force the check
     if (latest_version.isEmpty() && downloadProgress == nullptr) {
         const unsigned progress_max_value = 100;

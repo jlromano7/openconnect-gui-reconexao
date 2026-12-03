@@ -3,6 +3,9 @@
  *
  * This file is part of openconnect-gui.
  *
+ * Modified in 2026 for the OpenConnect-GUI fork with automatic reconnection
+ * (version 1.6.2.x): see CHANGELOG.md.
+ *
  * openconnect-gui is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
@@ -31,6 +34,8 @@
 #include <QTimer>
 #include <QNetworkReply>
 #include <QProgressDialog>
+
+#include <atomic>
 
 #ifndef _WIN32
 #include <cerrno>
@@ -124,6 +129,20 @@ private:
     void readSettings();
     void writeSettings();
 
+    /* automatic reconnection after an unexpected disconnect */
+    void scheduleReconnect();
+    void probeAndReconnect();
+    void startConnection(bool autoMode);
+
+public:
+    /* set from the VPN worker thread when a connection attempt fails */
+    std::atomic<bool> m_lastAttemptFailed{ false };
+    /* profile has saved credentials; set again from the worker after login,
+     * since the password typed on the first batch-mode login is saved then */
+    std::atomic<bool> m_canAutoReconnect{ false };
+
+private:
+
     /* we keep the fd instead of a pointer to vpninfo to avoid
      * any multithread issues */
     SOCKET cmd_fd;
@@ -153,4 +172,13 @@ private:
     QAction* m_minimizeAction;
     QAction* m_restoreAction;
     QAction* m_quitAction;
+
+    QTimer* reconnect_timer = nullptr;
+    QString m_activeProfile; /* profile name of the last connection */
+    QString m_activeGateway; /* host[:port] of the last connection */
+    bool m_userDisconnect = false;
+    bool m_wasConnected = false;
+    bool m_inReconnectCycle = false;
+    int m_reconnectAttempt = 0; /* attempts since the last drop */
+    int m_reachableFailures = 0; /* failed attempts with the gateway reachable */
 };

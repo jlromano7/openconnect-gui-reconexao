@@ -7,7 +7,7 @@ if(APPLE)
 endif()
 
 project(openconnect-gui
-    VERSION 1.6.2
+    VERSION 1.6.2.1
     HOMEPAGE_URL https://gui.openconnect-vpn.net/
     LANGUAGES CXX
 )
@@ -38,6 +38,19 @@ set(APP_RELEASES_URL "https://gitlab.com/openconnect/openconnect-gui/-/releases"
 set(APP_DOWNLOAD_WIN_URL "https://www.infradead.org/openconnect-gui/download/openconnect-gui-%1-win64.exe")
 
 set(APP_ISSUES_URL "https://gitlab.com/openconnect/openconnect-gui/-/issues")
+
+# Fork with automatic reconnection (version 1.6.2.x): new versions are looked up
+# in the fork's GitHub releases, never upstream, since upstream releases lack
+# the reconnection.  Without FORK_GITHUB_REPO the update check is disabled.
+set(FORK_GITHUB_REPO "" CACHE STRING "owner/name of this fork on GitHub, e.g. someone/openconnect-gui")
+if(FORK_GITHUB_REPO)
+    set(GITLAB_LATEST_RELEASE_URL "https://github.com/${FORK_GITHUB_REPO}/releases/latest")
+    set(APP_RELEASES_URL "https://github.com/${FORK_GITHUB_REPO}/releases")
+    set(APP_DOWNLOAD_WIN_URL "https://github.com/${FORK_GITHUB_REPO}/releases/download/v%1/OpenConnect-GUI-%1-win64.zip")
+    set(APP_ISSUES_URL "https://github.com/${FORK_GITHUB_REPO}/issues")
+else()
+    set(OC_DISABLE_UPDATE_CHECK ON)
+endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/CMake/Modules/")
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/CMake/Includes/")
