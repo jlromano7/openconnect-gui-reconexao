@@ -56,6 +56,12 @@ public:
     unsigned int password_set;
     unsigned int form_attempt;
     unsigned int form_pass_attempt;
+    /* unattended reconnection: cancel instead of opening any dialog */
+    bool unattended = false;
+    /* an unattended login needed a dialog and was cancelled */
+    bool needs_user = false;
+    /* the session cookie was obtained in the last connect() */
+    bool logged_in = false;
 
     void logVpncScriptOutput();
     QByteArray generateUniqueInterfaceName();

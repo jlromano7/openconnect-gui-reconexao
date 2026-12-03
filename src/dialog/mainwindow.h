@@ -136,7 +136,14 @@ private:
 
 public:
     /* set from the VPN worker thread when a connection attempt fails */
-    std::atomic<bool> m_lastAttemptFailed{ false };
+    enum AttemptFailure {
+        FailureNone = 0,
+        FailureLogin, /* could not log in (no session cookie) */
+        FailureNeedsUser, /* unattended login needed user input: password
+                           * refused, extra field or changed certificate */
+        FailureAfterLogin /* logged in, but the tunnel could not be set up */
+    };
+    std::atomic<int> m_lastFailure{ FailureNone };
     /* profile has saved credentials; set again from the worker after login,
      * since the password typed on the first batch-mode login is saved then */
     std::atomic<bool> m_canAutoReconnect{ false };

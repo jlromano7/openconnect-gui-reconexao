@@ -3,6 +3,9 @@
  *
  * This file is part of openconnect-gui.
  *
+ * Modified in 2026 for the OpenConnect-GUI fork with automatic reconnection
+ * (version 1.6.2.x): see CHANGELOG.md.
+ *
  * openconnect-gui is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
@@ -35,6 +38,17 @@
 #include <cstdio>
 
 static int last_form_empty;
+
+/* An unattended reconnection must never wait for someone to answer a dialog:
+ * record why and cancel the login instead. */
+static bool unattended_needs_user(VpnInfo* vpn, const QString& what, bool needsUser = true)
+{
+    if (vpn->unattended == false)
+        return false;
+    Logger::instance().addMessage(QObject::tr("Unattended reconnection cancelled: %1").arg(what));
+    vpn->needs_user = needsUser;
+    return true;
+}
 
 static void stats_vfn(void* privdata, const struct oc_stats* stats)
 {
@@ -110,6 +124,8 @@ static int process_auth_form(void* privdata, struct oc_auth_form* form)
         } else if (gitems.contains(vpn->ss->get_groupname())) {
             openconnect_set_option_value(&select_opt->form,
                 vpn->ss->get_groupname().toLatin1().data());
+        } else if (unattended_needs_user(vpn, QObject::tr("the auth group selection needs user input"))) {
+            goto fail;
         } else {
             {
                 MyInputDialog dialog(vpn->m,
@@ -160,6 +176,9 @@ static int process_auth_form(void* privdata, struct oc_auth_form* form)
                 items << select_opt->choices[i]->label;
             }
 
+            if (unattended_needs_user(vpn, QObject::tr("the login field %1 needs user input").arg(QString::fromUtf8(opt->name))))
+                goto fail;
+
             {
                 MyInputDialog dialog(vpn->m,
                     QLatin1String("Form selection"),
@@ -190,6 +209,9 @@ static int process_auth_form(void* privdata, struct oc_auth_form* form)
                 empty = 0;
                 continue;
             }
+
+            if (unattended_needs_user(vpn, QObject::tr("the login field %1 needs user input").arg(QString::fromUtf8(opt->name))))
+                goto fail;
 
             do {
                 MyInputDialog dialog(vpn->m,
@@ -222,8 +244,28 @@ static int process_auth_form(void* privdata, struct oc_auth_form* form)
                 openconnect_set_option_value(opt,
                     vpn->ss->get_password().toUtf8().data());
                 empty = 0;
+                /* count it, so that a refused saved password is not sent again
+                 * in a loop (the Fortinet login re-submits the form after
+                 * "Invalid credentials") */
+                vpn->form_pass_attempt++;
                 continue;
             }
+
+            if (vpn->unattended && vpn->form_pass_attempt != 0) {
+                /* the form came back after the saved password was sent. The
+                 * Fortinet login also re-submits it after a server error, so
+                 * only a reported refusal stops the reconnection at once;
+                 * other failures count towards the limit of attempts */
+                const bool refused = form->message
+                    && strstr(form->message, "Invalid credentials") != nullptr;
+                unattended_needs_user(vpn,
+                    refused ? QObject::tr("the gateway refused the saved password")
+                            : QObject::tr("the gateway asked for the password again"),
+                    refused);
+                goto fail;
+            }
+            if (unattended_needs_user(vpn, QObject::tr("the login field %1 needs user input").arg(QString::fromUtf8(opt->name))))
+                goto fail;
 
             MyInputDialog dialog(vpn->m,
                 QLatin1String("Password input"),
@@ -301,6 +343,8 @@ static int validate_peer_cert(void* privdata, const char* reason)
 
     if (ret == GNUTLS_E_NO_CERTIFICATE_FOUND) {
         Logger::instance().addMessage(QObject::tr("peer is unknown"));
+        if (unattended_needs_user(vpn, QObject::tr("the server certificate is unknown and needs user approval")))
+            return -1;
 
         QString hostInfoStr = QObject::tr("Host: ") + vpn->ss->get_server_gateway() + QObject::tr("\n") + hash;
         MyCertMsgBox msgBox(
@@ -321,6 +365,8 @@ static int validate_peer_cert(void* privdata, const char* reason)
         save = true;
     } else if (ret == GNUTLS_E_CERTIFICATE_KEY_MISMATCH) {
         Logger::instance().addMessage(QObject::tr("peer's key has changed!"));
+        if (unattended_needs_user(vpn, QObject::tr("the server key changed and needs user approval")))
+            return -1;
 
         MyCertMsgBox msgBox(vpn->m,
             QObject::tr("This peer is known and associated with a different key."
@@ -547,11 +593,14 @@ int VpnInfo::connect()
 #endif
     openconnect_set_reported_os(vpninfo, osName.toStdString().c_str());
 
+    this->needs_user = false;
+    this->logged_in = false;
     ret = openconnect_obtain_cookie(vpninfo);
     if (ret != 0) {
         this->last_err = QObject::tr("Authentication error; cannot obtain cookie");
         return ret;
     }
+    this->logged_in = true;
 
     ret = openconnect_make_cstp_connection(vpninfo);
     if (ret != 0) {

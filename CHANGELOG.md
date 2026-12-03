@@ -1,5 +1,20 @@
 History of user-visible changes.
 
+## v1.6.2.2 (fork with automatic reconnection, 2026-12)
+- Fix: a saved password refused by the gateway was sent again in a loop, without any
+  prompt (Fortinet re-submits the login form after "Invalid credentials"; about 240
+  attempts per second in a local test), which can lock the account. It is now sent once;
+  a manual connection then asks for the password. Inherited from v1.6.2.
+- Automatic reconnection never waits on a dialog: a refused password, an extra login field,
+  an auth group choice or an unknown or changed server certificate cancel the attempt and
+  stop the reconnection with a notice. The same applies while connected, to libopenconnect's
+  own reconnections.
+- Only login failures count towards the limit of 3 attempts; failures after a successful
+  login (tunnel setup) keep retrying every 60 s. A password refusal reported by the gateway
+  stops at once.
+- Never store the password in clear text when Windows data protection (DPAPI) is
+  unavailable; it is not saved and the log says so.
+
 ## v1.6.2.1 (fork with automatic reconnection, 2026-12)
 This is not an upstream release: it is v1.6.2 with the changes below.
 - Reconnect automatically after an unexpected disconnection (network loss, server session

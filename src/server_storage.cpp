@@ -3,6 +3,9 @@
  *
  * This file is part of openconnect-gui.
  *
+ * Modified in 2026 for the OpenConnect-GUI fork with automatic reconnection
+ * (version 1.6.2.x): see CHANGELOG.md.
+ *
  * openconnect-gui is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
@@ -19,6 +22,7 @@
 
 #include "server_storage.h"
 #include "cryptdata.h"
+#include "logger.h"
 #include "common.h"
 #include <OcSettings.h>
 #include <cstdio>
@@ -264,8 +268,12 @@ int StoredServer::save()
     settings.setValue("username", this->m_username);
 
     if (this->m_batch_mode == true) {
-        settings.setValue("password",
-            CryptData::encode(this->m_server_gateway, this->m_password));
+        QByteArray encoded = CryptData::encode(this->m_server_gateway, this->m_password);
+        if (encoded.isEmpty() && this->m_password.isEmpty() == false) {
+            /* do not keep the password at all rather than in clear text */
+            Logger::instance().addMessage(QObject::tr("The password could not be encrypted, so it was not saved in the profile"));
+        }
+        settings.setValue("password", encoded);
         settings.setValue("groupname", this->m_groupname);
     }
 

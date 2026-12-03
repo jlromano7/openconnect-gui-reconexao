@@ -682,7 +682,7 @@ void MainWindow::changeStatus(int val)
             this, &MainWindow::on_connectClicked,
             Qt::QueuedConnection);
 
-        const bool failedAttempt = m_lastAttemptFailed.exchange(false);
+        const int failure = m_lastFailure.exchange(FailureNone);
         const bool dropped = m_wasConnected;
         m_wasConnected = false;
 
@@ -692,14 +692,26 @@ void MainWindow::changeStatus(int val)
                 m_inReconnectCycle = true;
                 m_reconnectAttempt = 0;
                 m_reachableFailures = 0;
-            } else if (failedAttempt) {
-                /* attempts are only made after the gateway answered, so this
-                 * failure happened with the server reachable (possibly a
-                 * rejected password); cap them to avoid locking the account */
+            } else if (failure == FailureLogin) {
+                /* the login itself failed with the gateway reachable; it may
+                 * be a rejected password that the server did not report as
+                 * such, so cap these to avoid locking the account. Failures
+                 * after a successful login do not count: they do not use the
+                 * password and the gateway may still be coming back up */
                 m_reachableFailures++;
             }
 
-            if (m_reachableFailures >= 3) {
+            if (failure == FailureNeedsUser) {
+                /* the password was refused, the server asked for another
+                 * field or its certificate changed: nothing to retry alone */
+                m_inReconnectCycle = false;
+                Logger::instance().addMessage(tr("Automatic reconnection stopped: the gateway needs your input (password refused, extra login field or changed server certificate); connect manually"));
+                if (m_trayIcon) {
+                    m_trayIcon->showMessage(tr("VPN reconnection needs you"),
+                        tr("Reconnecting to %1 needs your input. Connect manually.").arg(m_activeProfile),
+                        QSystemTrayIcon::Warning, 10000);
+                }
+            } else if (m_reachableFailures >= 3) {
                 m_inReconnectCycle = false;
                 Logger::instance().addMessage(tr("Automatic reconnection stopped after %1 failed attempts with the gateway reachable; check the credentials and connect manually").arg(m_reachableFailures));
                 if (m_trayIcon) {
@@ -743,9 +755,15 @@ static void main_loop(VpnInfo* vpninfo, MainWindow* m, bool autoMode)
     int retries = 2;
     do {
         retry = false;
+        vpninfo->unattended = autoMode;
         ret = vpninfo->connect();
         if (ret != 0) {
-            m->m_lastAttemptFailed = true;
+            if (vpninfo->needs_user)
+                m->m_lastFailure = MainWindow::FailureNeedsUser;
+            else if (vpninfo->logged_in)
+                m->m_lastFailure = MainWindow::FailureAfterLogin;
+            else
+                m->m_lastFailure = MainWindow::FailureLogin;
 
             /* unattended reconnection: never fall back to an interactive
              * password prompt; report the failure and let the caller retry */
@@ -785,7 +803,7 @@ static void main_loop(VpnInfo* vpninfo, MainWindow* m, bool autoMode)
 
     } while (retry == true);
 
-    m->m_lastAttemptFailed = false;
+    m->m_lastFailure = MainWindow::FailureNone;
     /* the password typed on the first batch-mode login is known only now */
     m->m_canAutoReconnect = vpninfo->ss->get_batch_mode()
         && !vpninfo->ss->get_password().isEmpty()
@@ -795,6 +813,9 @@ static void main_loop(VpnInfo* vpninfo, MainWindow* m, bool autoMode)
     m->vpn_status_changed(STATUS_CONNECTED, dns, ip, ip6, cstp, dtls);
 
     vpninfo->ss->save();
+    /* nobody answers dialogs while connected (e.g. a changed server key on
+     * an internal reconnection): fail and let automatic reconnection decide */
+    vpninfo->unattended = true;
     vpninfo->mainloop();
 
 fail: // LCA: drop this 'goto' and optimize values...
@@ -983,7 +1004,7 @@ void MainWindow::startConnection(bool autoMode)
     m_canAutoReconnect = ss->get_batch_mode() && !ss->get_password().isEmpty() && !ss->get_proxy();
     m_userDisconnect = false;
     m_wasConnected = false;
-    m_lastAttemptFailed = false;
+    m_lastFailure = FailureNone;
     if (!autoMode && !m_canAutoReconnect && !ss->get_batch_mode()) {
         Logger::instance().addMessage(tr("Automatic reconnection needs batch mode enabled in the profile, so that the password is saved"));
     }

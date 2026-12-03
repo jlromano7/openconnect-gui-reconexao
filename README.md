@@ -24,13 +24,17 @@ e conecte uma vez digitando usuário e senha.
   sessão no servidor, computador voltando da suspensão.
 - Tenta de novo em 5 s, 15 s, 30 s e depois a cada 60 s. Antes de cada tentativa, testa se o
   gateway responde; enquanto a rede estiver fora, só espera.
-- Com o gateway respondendo, faz um login normal com o usuário e a senha salvos. Depois de
-  3 logins seguidos recusados, para e avisa, para não bloquear a sua conta se a senha mudou.
-- Nunca abre a janela de senha sozinha.
+- Com o gateway respondendo, faz um login normal com o usuário e a senha salvos.
+- Se o servidor recusar a senha salva, para na hora e avisa: a senha errada é enviada uma vez
+  só, para não bloquear a sua conta. Se o login falhar por outro motivo 3 vezes seguidas,
+  também para. Falhas depois de o login ser aceito não contam: ele segue tentando a cada 60 s.
+- Nunca abre janela sozinho. Se o servidor pedir algo além da senha salva (um código, outro
+  campo ou a aprovação de um certificado novo), para e avisa para você conectar à mão.
 - Pode ser desligada no menu **Settings > Reconnect automatically**.
 
 A senha fica salva no registro do Windows, criptografada para a sua conta de usuário (DPAPI).
-Qualquer pessoa que use a sua sessão do Windows consegue conectar a VPN com ela.
+Qualquer pessoa ou programa que use a sua sessão do Windows consegue usá-la. Se a
+criptografia do Windows não estiver disponível, a senha não é salva.
 
 ## Antes de usar
 

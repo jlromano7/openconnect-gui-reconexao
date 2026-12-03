@@ -3,6 +3,9 @@
  *
  * This file is part of openconnect-gui.
  *
+ * Modified in 2026 for the OpenConnect-GUI fork with automatic reconnection
+ * (version 1.6.2.x): see CHANGELOG.md.
+ *
  * openconnect-gui is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
@@ -80,7 +83,8 @@ QByteArray CryptData::encode(QString& txt, QString password)
 {
 
     if (lib_init == 0) {
-        return password.toUtf8();
+        /* never fall back to storing the password in clear text */
+        return QByteArray();
     }
 
     DATA_BLOB DataIn;
