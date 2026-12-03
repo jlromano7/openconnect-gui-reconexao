@@ -8,6 +8,9 @@ History of user-visible changes.
   In a 40 s outage test this added 28 s after the network came back.
 - While the gateway does not answer, probe it every 5 s (every 15 s after 2 minutes)
   instead of 5/15/30/60 s; probing is a plain TCP connection, with no login.
+- The update check offered a downgrade ("Download <older version>") to builds newer than
+  the latest release, since it only compared the versions for equality; it now offers
+  only newer versions. Inherited from v1.6.2.
 
 ## v1.6.2.2 (fork with automatic reconnection, 2026-12)
 - Fix: a saved password refused by the gateway was sent again in a loop, without any

@@ -60,6 +60,7 @@ extern "C" {
 #include <QNetworkAccessManager>
 #include <QProgressDialog>
 #include <QTcpSocket>
+#include <QVersionNumber>
 
 #include <cmath>
 #include <memory>
@@ -439,6 +440,15 @@ void MainWindow::tryCheckLatestVersion()
     checkLatestVersion();
 }
 
+/* only offer a release that is newer than this build: comparing the strings
+ * for equality offered a downgrade to builds newer than the latest release */
+static bool isNewerThanCurrent(const QString& latest)
+{
+    const QVersionNumber l = QVersionNumber::fromString(latest);
+    const QVersionNumber c = QVersionNumber::fromString(QLatin1String(INTERNAL_PROJECT_VERSION));
+    return !l.isNull() && QVersionNumber::compare(l, c) > 0;
+}
+
 void MainWindow::gotLatestVersion(QNetworkReply *reply)
 {
     QString version;
@@ -453,7 +463,7 @@ void MainWindow::gotLatestVersion(QNetworkReply *reply)
             this->latest_version = version.mid(n+2);
             Logger::instance().addMessage(QObject::tr("Latest available version is %1, current %2").arg(this->latest_version).arg(INTERNAL_PROJECT_VERSION));
 
-            if (m_trayIcon && m_trayIcon->supportsMessages() && latest_version.compare(INTERNAL_PROJECT_VERSION) != 0) {
+            if (m_trayIcon && m_trayIcon->supportsMessages() && isNewerThanCurrent(latest_version)) {
                 m_trayIcon->showMessage(tr("New version available"), tr("%1 version %2 is available!").arg(QLatin1String(PRODUCT_NAME_SHORT)).arg(this->latest_version));
             }
         } else {
@@ -1366,7 +1376,7 @@ void MainWindow::checkForUpdatesDialog()
     if (latest_version.isEmpty()) {
         txt += tr("N/A<br>");
     } else {
-        if (latest_version.compare(INTERNAL_PROJECT_VERSION) != 0) {
+        if (isNewerThanCurrent(latest_version)) {
             txt += tr("Latest version is <i>%1</i><br><br>").arg(latest_version);
 #ifdef Q_OS_WIN
             mbox.addButton(tr("Download %1").arg(latest_version), QMessageBox::AcceptRole);
